@@ -22,14 +22,17 @@ no third-party dependencies. Requires Python 3.10+.
 The report has one row per finding with the columns
 `Category, Hash, Size (Bytes), Left path, Right path` and three categories:
 
-| Category    | Meaning                                                        |
-| ----------- | -------------------------------------------------------------- |
-| `MATCH`     | File on the left has a counterpart on the right (same hash)    |
-| `ONLY LEFT` | File on the left has no counterpart on the right               |
-| `ONLY RIGHT`| File on the right has no counterpart on the left               |
+| Category        | Meaning                                                        |
+| --------------- | -------------------------------------------------------------- |
+| `MATCH`         | File on the left has a counterpart on the right (same hash)    |
+| `DUPLICATE LEFT`| Two files on the left side share the same hash (same-side dup) |
+| `DUPLICATE RIGHT`| Two files on the right side share the same hash (same-side dup)|
+| `ONLY LEFT`     | File on the left has no counterpart on the right               |
+| `ONLY RIGHT`    | File on the right has no counterpart on the left               |
 
-If the same content exists multiple times on a side, every combination is
-listed as its own `MATCH` row. The CSV is UTF-8 with BOM, so it opens
+If the same content exists multiple times on a side, every cross-side
+combination is listed as its own `MATCH` row, and each pair of same-side
+copies gets an additional `DUPLICATE LEFT`/`DUPLICATE RIGHT` row. The CSV is UTF-8 with BOM, so it opens
 correctly in Excel.
 
 ## Usage

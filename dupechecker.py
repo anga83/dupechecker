@@ -29,6 +29,8 @@ CSV_DEFAULT = "dupe_report.csv"
 KIND_MATCH = "MATCH"
 KIND_ONLY_LEFT = "ONLY LEFT"
 KIND_ONLY_RIGHT = "ONLY RIGHT"
+KIND_DUP_LEFT = "DUPLICATE LEFT"
+KIND_DUP_RIGHT = "DUPLICATE RIGHT"
 
 CSV_FIELDS = ["Category", "Hash", "Size (Bytes)", "Left path", "Right path"]
 
@@ -88,6 +90,26 @@ def build_index(root: str, algo: str, progress=None) -> tuple[dict[str, list[str
     return index, errors, sizes
 
 
+def _dup_rows(idx: dict[str, list[str]], sizes: dict[str, int], kind: str) -> list[dict]:
+    """Rows for same-side duplicates: every pair of files sharing a hash."""
+    rows: list[dict] = []
+    for digest in sorted(idx.keys()):
+        paths = sorted(idx[digest])
+        if len(paths) < 2:
+            continue
+        size = sizes.get(digest, "")
+        for a in range(len(paths)):
+            for b in range(a + 1, len(paths)):
+                rows.append({
+                    "Category": kind,
+                    "Hash": digest,
+                    "Size (Bytes)": size,
+                    "Left path": paths[a],
+                    "Right path": paths[b],
+                })
+    return rows
+
+
 def compare(left_idx: dict[str, list[str]], right_idx: dict[str, list[str]],
             left_sizes: dict[str, int], right_sizes: dict[str, int]) -> list[dict]:
     """Compares both indices by hash; returns rows for the CSV report."""
@@ -104,6 +126,8 @@ def compare(left_idx: dict[str, list[str]], right_idx: dict[str, list[str]],
                     "Left path": lp,
                     "Right path": rp,
                 })
+    rows.extend(_dup_rows(left_idx, left_sizes, KIND_DUP_LEFT))
+    rows.extend(_dup_rows(right_idx, right_sizes, KIND_DUP_RIGHT))
     for digest in sorted(left_idx.keys() - right_idx.keys()):
         size = left_sizes.get(digest, "")
         for lp in sorted(left_idx[digest]):
@@ -152,11 +176,14 @@ def run_headless(args: argparse.Namespace) -> int:
     rows = compare(left_idx, right_idx, left_sizes, right_sizes)
     write_csv(rows, args.csv)
     matches = sum(1 for r in rows if r["Category"] == KIND_MATCH)
+    dup_l = sum(1 for r in rows if r["Category"] == KIND_DUP_LEFT)
+    dup_r = sum(1 for r in rows if r["Category"] == KIND_DUP_RIGHT)
     only_l = sum(1 for r in rows if r["Category"] == KIND_ONLY_LEFT)
     only_r = sum(1 for r in rows if r["Category"] == KIND_ONLY_RIGHT)
     print(f"Report: {args.csv}")
     print(f"Hash algorithm: {args.algo}")
-    print(f"MATCH: {matches}  ONLY LEFT: {only_l}  ONLY RIGHT: {only_r}")
+    print(f"MATCH: {matches}  DUPLICATE LEFT: {dup_l}  DUPLICATE RIGHT: {dup_r}  "
+          f"ONLY LEFT: {only_l}  ONLY RIGHT: {only_r}")
     for label, errs in (("left", left_err), ("right", right_err)):
         for e in errs:
             print(f"Warning: unreadable ({label}): {e}", file=sys.stderr)
@@ -322,11 +349,16 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
                    left: str, right: str, csv_path: str) -> str | None:
     """Shows the scrollable result and writes the CSV report."""
     lines: list[tuple[str, str]] = []  # (category, text)
-    counts = {KIND_MATCH: 0, KIND_ONLY_LEFT: 0, KIND_ONLY_RIGHT: 0}
+    counts = {KIND_MATCH: 0, KIND_DUP_LEFT: 0, KIND_DUP_RIGHT: 0,
+              KIND_ONLY_LEFT: 0, KIND_ONLY_RIGHT: 0}
     for r in rows:
         counts[r["Category"]] += 1
         if r["Category"] == KIND_MATCH:
             lines.append((r["Category"], f"{r['Left path']}  <->  {r['Right path']}"))
+        elif r["Category"] == KIND_DUP_LEFT:
+            lines.append((r["Category"], f"{r['Left path']}  <->  {r['Right path']}  [duplicate left]"))
+        elif r["Category"] == KIND_DUP_RIGHT:
+            lines.append((r["Category"], f"{r['Left path']}  <->  {r['Right path']}  [duplicate right]"))
         elif r["Category"] == KIND_ONLY_LEFT:
             lines.append((r["Category"], r["Left path"]))
         else:
@@ -343,7 +375,8 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         draw_center(stdscr, 1, "Results", curses.A_BOLD)
-        summary = (f"{counts[KIND_MATCH]} matches   {counts[KIND_ONLY_LEFT]} only left   "
+        summary = (f"{counts[KIND_MATCH]} matches   {counts[KIND_DUP_LEFT]} dup left   "
+                   f"{counts[KIND_DUP_RIGHT]} dup right   {counts[KIND_ONLY_LEFT]} only left   "
                    f"{counts[KIND_ONLY_RIGHT]} only right   [{algo}]")
         draw_center(stdscr, 2, summary)
         draw_center(stdscr, 3, f"left : {left}")
@@ -367,6 +400,8 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
             attr = curses.A_NORMAL
             if kind == KIND_MATCH:
                 attr = curses.color_pair(1)
+            elif kind == KIND_DUP_LEFT or kind == KIND_DUP_RIGHT:
+                attr = curses.color_pair(4)
             elif kind == KIND_ONLY_LEFT:
                 attr = curses.color_pair(2)
             elif kind == KIND_ONLY_RIGHT:
@@ -414,6 +449,7 @@ def run_tui(stdscr) -> int:
     curses.init_pair(1, curses.COLOR_GREEN, -1)   # matches
     curses.init_pair(2, curses.COLOR_YELLOW, -1)  # only left
     curses.init_pair(3, curses.COLOR_CYAN, -1)    # only right
+    curses.init_pair(4, curses.COLOR_MAGENTA, -1) # same-side duplicates
     stdscr.keypad(True)
 
     algos = [a for a in HASH_ALGOS if a in hashlib.algorithms_available]
