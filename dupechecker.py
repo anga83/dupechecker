@@ -274,7 +274,8 @@ def screen_input(stdscr, title: str, fields: list[TextInput]) -> bool:
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         draw_center(stdscr, 1, title, curses.A_BOLD)
-        draw_center(stdscr, 3, "Type paths; Tab/Enter switches fields, Backspace deletes, ESC cancels")
+        draw_center(stdscr, 3, 'Spaces allowed; \'single\' or "double" quotes optional. '
+                               "Tab/Enter switches, ESC cancels")
         cursor = None
         start_y = 5
         for i, field in enumerate(fields):
@@ -501,6 +502,15 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
             offset += visible
 
 
+def parse_path(raw: str) -> str:
+    """Cleans a typed path: strips whitespace and matching surrounding
+    single or double quotes (so paths with spaces can be quoted)."""
+    path = raw.strip()
+    if len(path) >= 2 and path[0] == path[-1] and path[0] in ("'", '"'):
+        path = path[1:-1]
+    return path.strip()
+
+
 def run_tui(stdscr) -> int:
     curses.curs_set(1)
     curses.start_color()
@@ -520,7 +530,7 @@ def run_tui(stdscr) -> int:
                   TextInput("Right directory:")]
         if not screen_input(stdscr, "DupeChecker - enter directories", fields):
             return 1
-        left, right = fields[0].value.strip(), fields[1].value.strip()
+        left, right = parse_path(fields[0].value), parse_path(fields[1].value)
         left, right = os.path.expanduser(left), os.path.expanduser(right)
         problems = []
         if not left or not right:
