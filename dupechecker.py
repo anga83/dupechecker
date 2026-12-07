@@ -195,22 +195,43 @@ def run_headless(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 class TextInput:
-    """Single-line input field inside the curses TUI."""
+    """Single-line input field with a movable cursor inside the curses TUI."""
 
     def __init__(self, label: str, value: str = ""):
         self.label = label
         self.value = value
+        self.pos = len(value)
         self.active = False
 
-    def handle_key(self, key) -> bool:
-        """Handles one key; True when Enter was pressed."""
-        if key in ("\n", "\r", curses.KEY_ENTER):
-            return True
-        if key in (curses.KEY_BACKSPACE, curses.KEY_DC, 127, 8):
-            self.value = self.value[:-1]
+    def insert(self, ch: str) -> None:
+        self.value = self.value[:self.pos] + ch + self.value[self.pos:]
+        self.pos += 1
+
+    def backspace(self) -> None:
+        if self.pos > 0:
+            self.value = self.value[:self.pos - 1] + self.value[self.pos:]
+            self.pos -= 1
+
+    def delete(self) -> None:
+        if self.pos < len(self.value):
+            self.value = self.value[:self.pos] + self.value[self.pos + 1:]
+
+    def handle_key(self, key) -> None:
+        """Handles an editing key (Enter is handled by the caller)."""
+        if key in (curses.KEY_BACKSPACE, 127, 8, "\x7f", "\x08"):
+            self.backspace()
+        elif key == curses.KEY_DC:
+            self.delete()
+        elif key == curses.KEY_LEFT:
+            self.pos = max(0, self.pos - 1)
+        elif key == curses.KEY_RIGHT:
+            self.pos = min(len(self.value), self.pos + 1)
+        elif key == curses.KEY_HOME:
+            self.pos = 0
+        elif key == curses.KEY_END:
+            self.pos = len(self.value)
         elif isinstance(key, str) and key.isprintable():
-            self.value += key
-        return False
+            self.insert(key)
 
 
 def draw_center(stdscr, y: int, text: str, attr=0) -> None:
@@ -223,55 +244,89 @@ def draw_center(stdscr, y: int, text: str, attr=0) -> None:
             pass
 
 
+def read_key(stdscr):
+    """get_wch with ESC handling: a bare ESC is returned as-is; an
+    unrecognized escape sequence (e.g. arrow keys with a mismatched
+    terminfo) is swallowed and None is returned."""
+    key = stdscr.get_wch()
+    if key != "\x1b":
+        return key
+    stdscr.timeout(50)
+    swallowed = False
+    try:
+        while True:
+            stdscr.get_wch()
+            swallowed = True
+    except curses.error:
+        pass
+    finally:
+        stdscr.timeout(-1)
+    return None if swallowed else "\x1b"
+
+
 def screen_input(stdscr, title: str, fields: list[TextInput]) -> bool:
     """Shows input fields; Enter in the last field finishes. ESC cancels."""
     active = 0
     fields[0].active = True
-    while True:
+
+    def draw() -> tuple[int, int] | None:
+        """Draws the screen; returns (row, column) for the active cursor."""
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         draw_center(stdscr, 1, title, curses.A_BOLD)
-        draw_center(stdscr, 3, "Enter paths, Tab/Enter moves on, Enter in the last field starts, ESC cancels")
+        draw_center(stdscr, 3, "Type paths; Tab/Enter switches fields, Backspace deletes, ESC cancels")
+        cursor = None
         start_y = 5
         for i, field in enumerate(fields):
             y = start_y + i * 2
             label = field.label
             stdscr.addnstr(y, 2, label, max_x - 4, curses.A_BOLD)
             attr = curses.A_REVERSE if field.active else curses.A_UNDERLINE
-            shown = field.value[-(max_x - len(label) - 6):]
+            width = max(4, max_x - len(label) - 6)
+            # Sliding window so the cursor stays visible in long paths.
+            start = 0
+            if len(field.value) > width:
+                start = max(0, min(field.pos - width // 2, len(field.value) - width))
+            shown = field.value[start:start + width]
             try:
                 stdscr.addnstr(y, len(label) + 2, shown, max_x - len(label) - 4, attr)
             except curses.error:
                 pass
-        draw_center(stdscr, max_y - 2, "[Tab/Enter] next   [ESC] Cancel")
+            if field.active:
+                cursor = (y, len(label) + 2 + (field.pos - start))
+        draw_center(stdscr, max_y - 2, "[Tab/Enter] next field   [Arrows] move cursor   [ESC] Cancel")
         stdscr.refresh()
+        return cursor
 
-        key = stdscr.get_wch()
+    while True:
+        cursor = draw()
+        if cursor:
+            try:
+                stdscr.move(*cursor)
+            except curses.error:
+                pass
+            stdscr.refresh()
+
+        key = read_key(stdscr)
+        if key is None:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == "\x1b":
             return False
-        if key == "\t":  # Tab
+        if key in ("\n", "\r", curses.KEY_ENTER, "\t", curses.KEY_DOWN):
+            if key in ("\n", "\r", curses.KEY_ENTER) and active == len(fields) - 1:
+                return True  # Enter in the last field finishes input
             fields[active].active = False
             active = (active + 1) % len(fields)
             fields[active].active = True
             continue
-        if key in (curses.KEY_UP,):
+        if key in (curses.KEY_BTAB, curses.KEY_UP):
             fields[active].active = False
             active = (active - 1) % len(fields)
             fields[active].active = True
             continue
-        if key in (curses.KEY_DOWN, curses.KEY_BTAB):
-            fields[active].active = False
-            active = (active + 1) % len(fields)
-            fields[active].active = True
-            continue
-        if fields[active].handle_key(key):
-            if active == len(fields) - 1:
-                return True  # Enter in the last field finishes input
-            fields[active].active = False
-            active += 1
-            fields[active].active = True
+        fields[active].handle_key(key)
 
 
 def screen_algo(stdscr, algos: list[str]) -> str | None:
@@ -295,7 +350,9 @@ def screen_algo(stdscr, algos: list[str]) -> str | None:
         draw_center(stdscr, max_y - 2, "[Up/Down] select   [Enter] OK   [ESC] Cancel")
         stdscr.refresh()
 
-        key = stdscr.get_wch()
+        key = read_key(stdscr)
+        if key is None:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == "\x1b":
@@ -421,7 +478,9 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
         draw_center(stdscr, max_y - 1, "[Up/Down/PgUp/PgDn] scroll   [s] rewrite CSV   [q] Quit")
         stdscr.refresh()
 
-        key = stdscr.get_wch()
+        key = read_key(stdscr)
+        if key is None:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key in ("q", "Q", "\x1b"):
@@ -443,7 +502,7 @@ def screen_results(stdscr, algo: str, rows: list[dict], errors: list[str],
 
 
 def run_tui(stdscr) -> int:
-    curses.curs_set(0)
+    curses.curs_set(1)
     curses.start_color()
     curses.use_default_colors()
     curses.init_pair(1, curses.COLOR_GREEN, -1)   # matches
@@ -457,8 +516,8 @@ def run_tui(stdscr) -> int:
         algos = [DEFAULT_ALGO]
 
     while True:  # outer loop: allows retrying after cancelled algo selection
-        fields = [TextInput("Left directory :", os.getcwd() + os.sep),
-                  TextInput("Right directory:", "")]
+        fields = [TextInput("Left directory :"),
+                  TextInput("Right directory:")]
         if not screen_input(stdscr, "DupeChecker - enter directories", fields):
             return 1
         left, right = fields[0].value.strip(), fields[1].value.strip()
@@ -476,7 +535,7 @@ def run_tui(stdscr) -> int:
             for i, msg in enumerate(problems):
                 draw_center(stdscr, max_y - 4 + i, msg[:max_x - 2], curses.color_pair(2) | curses.A_BOLD)
             stdscr.refresh()
-            stdscr.napms(2500)
+            curses.napms(2500)
             continue
 
         algo = screen_algo(stdscr, algos)

@@ -60,7 +60,7 @@ python3 dupechecker.py /path/left /path/right --algo sha256 --csv report.csv
 
 | Screen            | Keys                                                        |
 | ----------------- | ----------------------------------------------------------- |
-| Directory input   | `Tab`/`Enter` next field, `Enter` (last field) start, `ESC` cancel |
+| Directory input   | `Tab`/`Enter` next field, `Enter` (last field) start, `Left`/`Right` move cursor, `Backspace`/`Delete` edit, `ESC` cancel |
 | Algorithm select  | `Up`/`Down` select, `Enter` confirm, `ESC` cancel           |
 | Results           | `Up`/`Down`/`PgUp`/`PgDn` scroll, `s` rewrite CSV, `q` quit |
 
