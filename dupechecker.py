@@ -218,7 +218,10 @@ class TextInput:
 
     def handle_key(self, key) -> None:
         """Handles an editing key (Enter is handled by the caller)."""
-        if key in (curses.KEY_BACKSPACE, 127, 8, "\x7f", "\x08"):
+        if key == "\x15":  # Ctrl+U: clear the whole line
+            self.value = ""
+            self.pos = 0
+        elif key in (curses.KEY_BACKSPACE, 127, 8, "\x7f", "\x08"):
             self.backspace()
         elif key == curses.KEY_DC:
             self.delete()
@@ -295,7 +298,8 @@ def screen_input(stdscr, title: str, fields: list[TextInput]) -> bool:
                 pass
             if field.active:
                 cursor = (y, len(label) + 2 + (field.pos - start))
-        draw_center(stdscr, max_y - 2, "[Tab/Enter] next field   [Arrows] move cursor   [ESC] Cancel")
+        draw_center(stdscr, max_y - 2, "[Tab/Enter] next field   [Arrows] move cursor   "
+                                        "[Ctrl+U] clear   [ESC] Cancel")
         stdscr.refresh()
         return cursor
 
@@ -552,12 +556,29 @@ def run_tui(stdscr) -> int:
         if algo is None:
             return 1
 
+        # Ask for the output CSV; a sensible example is prefilled.
+        csv_default = os.path.join(os.getcwd(), CSV_DEFAULT)
+        while True:
+            csv_fields = [TextInput("CSV output file:", csv_default)]
+            if not screen_input(stdscr, "DupeChecker - output CSV file", csv_fields):
+                return 1
+            csv_path = os.path.expanduser(parse_path(csv_fields[0].value))
+            if not csv_path:
+                csv_path = csv_default
+            csv_path = os.path.abspath(csv_path)
+            if os.path.isdir(os.path.dirname(csv_path)):
+                break
+            max_y, max_x = stdscr.getmaxyx()
+            msg = f"Directory does not exist: {os.path.dirname(csv_path)}"
+            draw_center(stdscr, max_y - 4, msg[:max_x - 2], curses.color_pair(2) | curses.A_BOLD)
+            stdscr.refresh()
+            curses.napms(2500)
+
         left = os.path.abspath(left)
         right = os.path.abspath(right)
         left_idx, right_idx, left_err, right_err, left_sizes, right_sizes = screen_progress(
             stdscr, algo, left, right)
         rows = compare(left_idx, right_idx, left_sizes, right_sizes)
-        csv_path = os.path.abspath(CSV_DEFAULT)
         screen_results(stdscr, algo, rows, left_err + right_err, left, right, csv_path)
         return 0
 

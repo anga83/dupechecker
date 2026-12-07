@@ -11,11 +11,13 @@ no third-party dependencies. Requires Python 3.10+.
 1. Enter a **left** and a **right** directory.
 2. Pick a **hash algorithm** (default `sha256`; also `sha512`, `sha1`, `md5`,
    `sha3_256`, `blake2b`, `blake2s`).
-3. Both directories are scanned recursively and every file is hashed.
-4. Files are compared **by hash only** — identical content in
+3. Confirm or change the **output CSV file** (an example path is prefilled).
+4. Both directories are scanned recursively and every file is hashed.
+5. Files are compared **by hash only** — identical content in
    `left/a.txt` and `right/copy.txt` counts as a match.
-5. A scrollable, color-coded result view is shown and a CSV report is
-   written automatically to `dupe_report.csv` in the working directory.
+6. A scrollable, color-coded result view is shown and the CSV report is
+   written to the chosen file (default: `dupe_report.csv` in the working
+   directory).
 
 ## CSV report
 
@@ -60,7 +62,7 @@ python3 dupechecker.py /path/left /path/right --algo sha256 --csv report.csv
 
 | Screen            | Keys                                                        |
 | ----------------- | ----------------------------------------------------------- |
-| Directory input   | `Tab`/`Enter` next field, `Enter` (last field) start, `Left`/`Right` move cursor, `Backspace`/`Delete` edit, `ESC` cancel |
+| Directory input   | `Tab`/`Enter` next field, `Enter` (last field) start, `Left`/`Right` move cursor, `Backspace`/`Delete` edit, `Ctrl+U` clear line, `ESC` cancel |
 
 Paths may contain spaces; they can be typed as-is or wrapped in
 `'single'` or `"double"` quotes, which are stripped automatically.
